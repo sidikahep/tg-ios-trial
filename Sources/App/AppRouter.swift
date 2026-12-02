@@ -1,0 +1,156 @@
+import SwiftUI
+import UIKit
+import WebKit
+import PuzzleBoxCore
+
+@MainActor
+@Observable
+final class AppRouter {
+    enum Screen {
+        case game, lock, messenger
+    }
+
+    var screen: Screen = .game
+    var session: VaultSession?
+    var lastActivity = Date()
+    /// Mirrors `vault.exists` so the lock screen reacts to setup and to a reset.
+    var vaultExists: Bool
+    /// Mirrors `vault.hasPassword`. The password sheet watches this.
+    var passwordIsSet: Bool
+    /// "Позже" hides the set-password sheet until the site is closed.
+    var suppressPasswordPrompt = false
+    /// The secret layer stays after the first entry so Hide does not rebuild the page.
+    var secretLayerMounted = false
+    /// The site view stays in the hidden layer until a capture or background blanks it.
+    var pageIsWarm = false
+
+    let vault: PasswordVault
+
+    init() {
+        let vault = PasswordVault()
+        self.vault = vault
+        self.vaultExists = vault.exists
+        self.passwordIsSet = vault.hasPassword
+    }
+
+    /// Five-second hold on the record tile. No password yet means the site
+    /// opens immediately; a password still stops on the lock screen.
+    func enterSecret() {
+        // The five-minute clock starts when the secret opens, not at launch.
+        lastActivity = Date()
+        secretLayerMounted = true
+        switch SecretEntry.destination(hasPassword: vault.hasPassword) {
+        case .lock:
+            passwordIsSet = true
+            screen = .lock
+        case .messenger:
+            do {
+                didUnlock(session: try vault.openWithoutPassword())
+            } catch {
+                screen = .game
+                if !pageIsWarm { secretLayerMounted = false }
+            }
+        }
+        guard screen != .game else { return }
+        guard !CapturePolicy.hidesMessenger(isCaptured: screenIsCaptured, didTakeScreenshot: false) else {
+            conceal(for: .recordingOn)
+            return
+        }
+        SecretSurface.shared.reveal()
+    }
+
+    func cancelLock() {
+        conceal(for: .cancel)
+    }
+
+    func didUnlock(session: VaultSession) {
+        self.session = session
+        lastActivity = Date()
+        vaultExists = true
+        passwordIsSet = session.isPasswordProtected
+        pageIsWarm = true
+        secretLayerMounted = true
+        screen = .messenger
+        guard !CapturePolicy.hidesMessenger(isCaptured: screenIsCaptured, didTakeScreenshot: false) else {
+            conceal(for: .recordingOn)
+            return
+        }
+        SecretSurface.shared.reveal()
+    }
+
+    /// Recording that is already running does not post a change notification.
+    private var screenIsCaptured: Bool {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .contains { $0.screen.isCaptured }
+    }
+
+    func hide() {
+        conceal(for: .hideButton)
+    }
+
+    /// Returns to the game. Hide keeps the loaded page; leaving the app blanks it.
+    func conceal(for trigger: ConcealTrigger) {
+        let blank = Concealment.pageRetention(for: trigger) == .blank
+        suppressPasswordPrompt = false
+        showGameImmediately(blankPage: blank)
+        if blank {
+            pageIsWarm = false
+            secretLayerMounted = false
+        }
+    }
+
+    /// Wipes the vault and the website data for this app, including the Telegram login.
+    func resetVault() async {
+        session = nil
+        vault.reset()
+        vaultExists = false
+        passwordIsSet = false
+        suppressPasswordPrompt = false
+        showGameImmediately(blankPage: true)
+        pageIsWarm = false
+        secretLayerMounted = false
+        await clearWebsiteData()
+    }
+
+    func setAppPassword(_ password: String) async throws {
+        guard let session else { throw VaultError.corrupted }
+        let vault = self.vault
+        try await Task.detached {
+            try vault.setPassword(password, session: session)
+        }.value
+        passwordIsSet = true
+        vaultExists = true
+    }
+
+    func changeAppPassword(from old: String, to new: String) async throws {
+        guard let session else { throw VaultError.corrupted }
+        let vault = self.vault
+        try await Task.detached {
+            try vault.changePassword(from: old, to: new, session: session)
+        }.value
+        passwordIsSet = true
+    }
+
+    /// Drops the secret screen before the next frame, with no transition.
+    /// A fade would leave the site on screen long enough for a snapshot.
+    private func showGameImmediately(blankPage: Bool) {
+        SecretSurface.shared.concealImmediately(blankPage: blankPage)
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            screen = .game
+        }
+    }
+
+    private func clearWebsiteData() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            WKWebsiteDataStore.default().removeData(
+                ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+                modifiedSince: Date(timeIntervalSince1970: 0)
+            ) {
+                continuation.resume()
+            }
+        }
+    }
+}
