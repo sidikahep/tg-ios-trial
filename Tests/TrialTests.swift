@@ -256,7 +256,7 @@ struct TrialTests {
 
     @Test func forceUltrasDoNotWriteARecordAndTheGhostIgnoresThem() {
         #expect(UltraSet.off.allowsRecord)
-        #expect(UltraSet(ghostTrace: true, allPark: true).allowsRecord)
+        #expect(UltraSet(allPark: true, ghostTrace: true).allowsRecord)
         #expect(!UltraSet(immortal: true).allowsRecord)
         #expect(!UltraSet(moonGravity: true).allowsRecord)
         #expect(!UltraSet(superGrip: true).allowsRecord)
