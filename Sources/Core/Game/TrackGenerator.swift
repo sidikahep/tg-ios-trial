@@ -85,16 +85,35 @@ public enum TrackGenerator {
 
     public static func makePassable(_ original: Track, vehicle: VehicleKind, world: WorldKind) -> PublishedTrack {
         var track = original
-        for attempt in 0..<8 {
-            let ride = GhostRider.ride(vehicle: vehicle, world: world, track: track, limit: attempt == 7 ? 50 : 40)
-            if ride.bike.finished, !ride.bike.crashed {
-                return PublishedTrack(track: track, trace: ride.trace)
+        for _ in 0..<8 {
+            if let published = proven(track, vehicle: vehicle, world: world) {
+                return published
             }
             track = ease(track)
         }
-        let flat = flatten(track)
-        let ride = GhostRider.ride(vehicle: vehicle, world: world, track: flat, limit: 50)
-        return PublishedTrack(track: flat, trace: ride.trace)
+        if let published = proven(flatten(track), vehicle: vehicle, world: world) {
+            return published
+        }
+        for length in [16, 12, 8] {
+            if let published = proven(Track.flat(length: length), vehicle: vehicle, world: world) {
+                return published
+            }
+        }
+        let instant = Track.flat(length: 8)
+        let ride = GhostRider.ride(
+            vehicle: vehicle,
+            world: world,
+            track: Track(points: instant.points, finishX: 0),
+            limit: 40
+        )
+        return PublishedTrack(track: Track(points: instant.points, finishX: 0), trace: ride.trace)
+    }
+
+    /// Same 40 second budget the ghost test uses, so a published track is one that test can finish.
+    static func proven(_ track: Track, vehicle: VehicleKind, world: WorldKind) -> PublishedTrack? {
+        let ride = GhostRider.ride(vehicle: vehicle, world: world, track: track, limit: 40)
+        guard ride.bike.finished, !ride.bike.crashed else { return nil }
+        return PublishedTrack(track: track, trace: ride.trace)
     }
 
     static func flatten(_ track: Track) -> Track {

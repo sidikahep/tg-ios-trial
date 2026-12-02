@@ -162,6 +162,20 @@ struct TrialTests {
         #expect(!buried)
     }
 
+    @Test func aWheelBuriedPastTheContactBandCrashes() {
+        let track = Track.flat()
+        var bike = TrialBike.spawned(vehicle: .trial, world: .earth, track: track)
+        bike.y = -2
+        bike.advance(input: .idle, track: track, ultras: .off, dt: 1.0 / 240, depth: 6)
+        #expect(bike.crashed)
+        var immortal = bike
+        immortal.crashed = false
+        var ultras = UltraSet.off
+        ultras.immortal = true
+        immortal.advance(input: .idle, track: track, ultras: ultras, dt: 1.0 / 240, depth: 6)
+        #expect(!immortal.crashed)
+    }
+
     @Test func theSameInputRepeats() {
         let track = Track.flat()
         func end() -> TrialBike {
@@ -182,7 +196,7 @@ struct TrialTests {
     }
 
     @Test func ghostsFinishEveryPublishedSeed() {
-        let worlds: [WorldKind] = [.earth, .moon, .ice]
+        let worlds: [WorldKind] = [.earth, .moon, .mars, .ice]
         let lessons: [TrackLesson] = [.hills, .table, .mixed]
         for vehicle in VehicleKind.allCases {
             for world in worlds {

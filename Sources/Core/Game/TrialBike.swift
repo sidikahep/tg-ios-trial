@@ -121,8 +121,13 @@ public struct TrialBike: Equatable, Sendable {
             let signed = (wx - a.x) * nx + (wy - a.y) * ny
             let pen = spec.radius - signed
             let rear = index == 0
-            if pen > 0.001, pen < spec.radius + spec.travel + 0.4 {
-                contacts.append(Contact(x: wx, y: wy, nx: nx, ny: ny, pen: pen, rear: rear))
+            let band = spec.radius + spec.travel + 0.4
+            if pen >= band, !ultras.immortal {
+                crashed = true
+            }
+            if pen > 0.001 {
+                let used = min(pen, band - 0.001)
+                contacts.append(Contact(x: wx, y: wy, nx: nx, ny: ny, pen: used, rear: rear))
             }
             if rear {
                 rearPen = max(0, pen)
