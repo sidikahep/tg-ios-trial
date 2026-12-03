@@ -503,10 +503,6 @@ private final class RideTouchSlot: UIView {
         controls?.leanBack = false
         controls?.leanForward = false
     }
-
-    deinit {
-        link?.invalidate()
-    }
 }
 
 @MainActor
