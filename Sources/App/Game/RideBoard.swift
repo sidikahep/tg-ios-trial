@@ -150,11 +150,11 @@ final class RideBoardController: UIViewController {
         stepping = true
         defer { stepping = false }
         var bike = engine.bike
-        let lean = (forward.down ? 1.0 : 0) + (back.down ? -1.0 : 0)
+        let lean = (forward.pressed ? 1.0 : 0) + (back.pressed ? -1.0 : 0)
         bike.stepFrame(
             input: TrialInput(
-                throttle: gas.down ? 1 : 0,
-                brake: brake.down ? 1 : 0,
+                throttle: gas.pressed ? 1 : 0,
+                brake: brake.pressed ? 1 : 0,
                 lean: lean
             ),
             track: engine.track,
@@ -172,8 +172,8 @@ private final class BoardPump: NSObject {
 }
 
 private final class HeldButton: UIButton {
-    private(set) var held = false
-    var down: Bool { held || isTracking }
+    private var fingerDown = false
+    var pressed: Bool { fingerDown || isTracking }
 
     init(title: String) {
         super.init(frame: .zero)
@@ -217,9 +217,9 @@ private final class HeldButton: UIButton {
         mark(false)
     }
 
-    private func mark(_ down: Bool) {
-        held = down
-        backgroundColor = down ? .systemYellow : Self.resting
+    private func mark(_ pressed: Bool) {
+        fingerDown = pressed
+        backgroundColor = pressed ? .systemYellow : Self.resting
     }
 
     private static let resting = UIColor.white.withAlphaComponent(0.94)
