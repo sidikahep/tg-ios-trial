@@ -8,10 +8,7 @@ struct GameView: View {
     @State private var store = TrialStore()
     @State private var ride: Ride?
     @State private var paused = false
-    @State private var throttle = false
-    @State private var brake = false
-    @State private var leanBack = false
-    @State private var leanForward = false
+    @State private var controls = RideControls()
     @State private var showSettings = false
     @State private var world: WorldKind = .earth
     @State private var vehicle: VehicleKind = .trial
@@ -38,34 +35,38 @@ struct GameView: View {
     private var menu: some View {
         VStack(alignment: .leading, spacing: 12) {
             header(title: "Gravity", time: nil, best: menuBest)
-            HStack(alignment: .top, spacing: 12) {
-                ForEach(0..<3, id: \.self) { league in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(leagueTitle(league))
-                            .font(.caption.weight(.semibold))
-                        ForEach(Campaign.tracks(in: league)) { track in
-                            Button(track.name) { startLeague(track) }
-                                .buttonStyle(.bordered)
-                                .disabled(!store.allows(track.vehicle))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(0..<3, id: \.self) { league in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(leagueTitle(league))
+                                    .font(.caption.weight(.semibold))
+                                ForEach(Campaign.tracks(in: league)) { track in
+                                    Button(track.name) { startLeague(track) }
+                                        .buttonStyle(.bordered)
+                                        .disabled(!store.allows(track.vehicle))
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(WorldKind.allCases, id: \.self) { item in
+                                chip(item.title, on: world == item) { world = item }
+                            }
+                            ForEach(VehicleKind.allCases, id: \.self) { item in
+                                chip(item.title, on: vehicle == item) { vehicle = item }
+                                    .disabled(!store.allows(item))
+                            }
+                        }
+                    }
+                    Button("Генерация") { startGenerated() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!store.allows(vehicle))
                 }
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(WorldKind.allCases, id: \.self) { item in
-                        chip(item.title, on: world == item) { world = item }
-                    }
-                    ForEach(VehicleKind.allCases, id: \.self) { item in
-                        chip(item.title, on: vehicle == item) { vehicle = item }
-                            .disabled(!store.allows(item))
-                    }
-                }
-            }
-            Button("Генерация") { startGenerated() }
-                .buttonStyle(.borderedProminent)
-                .disabled(!store.allows(vehicle))
         }
         .padding(16)
     }
@@ -91,7 +92,7 @@ struct GameView: View {
                         .background(.yellow.opacity(0.85), in: Capsule())
                 }
                 Spacer()
-                controls
+                controlsBar
             }
             .padding(12)
             if ride.bike.crashed || ride.bike.finished {
@@ -101,26 +102,34 @@ struct GameView: View {
     }
 
     private func header(title: String, time: Double?, best: Double?) -> some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.title2.weight(.heavy))
-                if let time {
-                    Text(Self.format(time))
-                        .font(.headline.monospacedDigit())
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.title3.weight(.heavy))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    if let time {
+                        Text(Self.format(time))
+                            .font(.headline.monospacedDigit())
+                    }
                 }
+                Spacer(minLength: 8)
+                recordBox(best)
             }
-            Spacer()
-            recordBox(best)
             if ride != nil {
-                Button(paused ? "Дальше" : "Пауза") { paused.toggle() }
-                    .buttonStyle(.bordered)
-                Button("Заново") { restart() }
-                    .buttonStyle(.bordered)
-                Button("Новая карта") { startGenerated() }
-                    .buttonStyle(.bordered)
-                Button("Меню") { ride = nil }
-                    .buttonStyle(.bordered)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        Button(paused ? "Дальше" : "Пауза") { paused.toggle() }
+                            .buttonStyle(.bordered)
+                        Button("Заново") { restart() }
+                            .buttonStyle(.bordered)
+                        Button("Новая карта") { startGenerated() }
+                            .buttonStyle(.bordered)
+                        Button("Меню") { ride = nil }
+                            .buttonStyle(.bordered)
+                    }
+                }
             } else {
                 Button("Настройки") { showSettings = true }
                     .buttonStyle(.bordered)
@@ -157,25 +166,20 @@ struct GameView: View {
         .frame(height: 10)
     }
 
-    private var controls: some View {
-        HStack {
-            hold("Назад", down: $leanBack)
-            hold("Вперёд", down: $leanForward)
-            Spacer()
-            hold("Тормоз", down: $brake)
-            hold("Газ", down: $throttle)
+    private var controlsBar: some View {
+        HStack(spacing: 8) {
+            hold("Назад") { controls.leanBack = $0 }
+            hold("Вперёд") { controls.leanForward = $0 }
+            Spacer(minLength: 12)
+            hold("Тормоз") { controls.brake = $0 }
+            hold("Газ") { controls.throttle = $0 }
         }
     }
 
-    private func hold(_ title: String, down: Binding<Bool>) -> some View {
-        Text(title)
-            .font(.subheadline.weight(.semibold))
-            .frame(width: 88, height: 56)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-            .contentShape(Rectangle())
-            .overlay {
-                HoldPad(down: down)
-            }
+    private func hold(_ title: String, set: @escaping (Bool) -> Void) -> some View {
+        HoldPad(title: title, set: set)
+            .frame(maxWidth: .infinity)
+            .frame(height: 72)
     }
 
     private func result(_ ride: Ride) -> some View {
@@ -276,10 +280,10 @@ struct GameView: View {
     }
 
     private func releaseControls() {
-        throttle = false
-        brake = false
-        leanBack = false
-        leanForward = false
+        controls.throttle = false
+        controls.brake = false
+        controls.leanBack = false
+        controls.leanForward = false
     }
 
     private func openSecret() {
@@ -301,10 +305,10 @@ struct GameView: View {
         guard var ride else { return }
         let secret = router.screen != .game
         guard RideClock.advances(secretOpen: secret, paused: paused), scenePhase == .active else { return }
-        let lean = (leanForward ? 1.0 : 0) + (leanBack ? -1.0 : 0)
+        let lean = (controls.leanForward ? 1.0 : 0) + (controls.leanBack ? -1.0 : 0)
         let before = ride.bike
         ride.bike.stepFrame(
-            input: TrialInput(throttle: throttle ? 1 : 0, brake: brake ? 1 : 0, lean: lean),
+            input: TrialInput(throttle: controls.throttle ? 1 : 0, brake: controls.brake ? 1 : 0, lean: lean),
             track: ride.track,
             ultras: store.ultras
         )
@@ -346,36 +350,72 @@ private struct Ride {
     var vehicle: VehicleKind
 }
 
-/// Keeps the press while the ride view is rebuilt every frame.
+/// The ride reads these flags directly, so a redraw cannot drop the press.
+@MainActor
+final class RideControls {
+    var throttle = false
+    var brake = false
+    var leanBack = false
+    var leanForward = false
+}
+
+/// A finger-down control. SwiftUI redraws the ride every frame and swallows raw touches, so the press lives in a gesture the same way the record tile does.
 private struct HoldPad: UIViewRepresentable {
-    @Binding var down: Bool
+    var title: String
+    var set: (Bool) -> Void
 
     func makeUIView(context: Context) -> HoldView {
         let view = HoldView()
-        view.onChange = { down = $0 }
+        view.setTitle(title)
+        view.onChange = set
         return view
     }
 
     func updateUIView(_ view: HoldView, context: Context) {
-        view.onChange = { down = $0 }
-        if view.isHolding, !down {
-            DispatchQueue.main.async { [weak view] in
-                view?.onChange(true)
-            }
+        view.setTitle(title)
+        view.onChange = set
+        if view.isPressed {
+            set(true)
         }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: HoldView, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 72, height: 72)
     }
 }
 
-private final class HoldView: UIView {
+private final class HoldView: UIView, UIGestureRecognizerDelegate {
     var onChange: (Bool) -> Void = { _ in }
-    private var holding = false
-    var isHolding: Bool { holding }
+    private(set) var isPressed = false
+    private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+    private let titleLabel = UILabel()
+    private let pump = Pump()
+    private var link: CADisplayLink?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = .clear
         isUserInteractionEnabled = true
         isMultipleTouchEnabled = false
+        clipsToBounds = true
+        layer.cornerRadius = 16
+        blur.isUserInteractionEnabled = false
+        blur.clipsToBounds = true
+        blur.layer.cornerRadius = 16
+        addSubview(blur)
+        titleLabel.isUserInteractionEnabled = false
+        titleLabel.textAlignment = .center
+        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        titleLabel.textColor = .label
+        titleLabel.adjustsFontSizeToFitWidth = true
+        titleLabel.minimumScaleFactor = 0.7
+        addSubview(titleLabel)
+        let press = HoldRecognizer(target: self, action: #selector(press(_:)))
+        press.delegate = self
+        press.cancelsTouchesInView = true
+        press.delaysTouchesBegan = false
+        press.delaysTouchesEnded = false
+        addGestureRecognizer(press)
+        pump.view = self
     }
 
     @available(*, unavailable)
@@ -383,24 +423,89 @@ private final class HoldView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        holding = true
-        onChange(true)
+    func setTitle(_ title: String) {
+        titleLabel.text = title
     }
 
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        release()
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        blur.frame = bounds
+        titleLabel.frame = bounds.insetBy(dx: 4, dy: 4)
     }
 
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        release()
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            link?.invalidate()
+            link = nil
+            isPressed = false
+            onChange(false)
+        } else if link == nil {
+            let link = CADisplayLink(target: pump, selector: #selector(Pump.fire))
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
     }
 
-    private func release() {
-        guard holding else { return }
-        holding = false
-        onChange(false)
+    @objc private func press(_ gesture: HoldRecognizer) {
+        switch gesture.state {
+        case .began, .changed:
+            isPressed = true
+        default:
+            isPressed = false
+        }
+        onChange(isPressed)
     }
+
+    fileprivate func repeatPress() {
+        onChange(isPressed)
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        false
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        true
+    }
+}
+
+@MainActor
+private final class Pump: NSObject {
+    weak var view: HoldView?
+    @objc func fire() { view?.repeatPress() }
+}
+
+private final class HoldRecognizer: UIGestureRecognizer {
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesBegan(touches, with: event)
+        state = .began
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesMoved(touches, with: event)
+        if state == .possible { state = .began }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesEnded(touches, with: event)
+        if state == .began || state == .changed { state = .ended }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesCancelled(touches, with: event)
+        if state == .began || state == .changed { state = .cancelled }
+    }
+
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { true }
 }
 
 private struct RecordHold: UIViewRepresentable {

@@ -294,4 +294,17 @@ struct TrialTests {
         let earth = RecordBook.key(vehicle: .trial, world: .earth, seed: 4, trackID: "gen")
         #expect(moon != earth)
     }
+
+    @Test func thePortraitCameraKeepsTheHillAheadAboveTheButtons() {
+        let width = 390.0
+        let height = 844.0
+        let framing = RideCamera(width: width, height: height, airborne: false)
+        let bike = framing.project(pointX: 10, pointY: 0.7, cameraX: 10, width: width, height: height)
+        let ahead = framing.project(pointX: 16, pointY: 0, cameraX: 10, width: width, height: height)
+        #expect(bike.x > 40 && bike.x < width * 0.45)
+        #expect(ahead.x > bike.x && ahead.x < width)
+        #expect(bike.y < height - 140)
+        let air = RideCamera(width: width, height: height, airborne: true)
+        #expect(air.scale < framing.scale)
+    }
 }

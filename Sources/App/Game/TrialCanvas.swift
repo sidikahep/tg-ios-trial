@@ -11,13 +11,18 @@ struct TrialCanvas: View {
     var body: some View {
         Canvas { context, size in
             let air = bike.frontPen <= 0 && bike.rearPen <= 0
-            let scale = (air ? 46 : 54) * min(size.width, size.height) / 390
+            let framing = RideCamera(width: size.width, height: size.height, airborne: air)
+            let scale = framing.scale
             let camera = bike.x + bike.vx * 0.18
             func project(_ point: TrackPoint) -> CGPoint {
-                CGPoint(
-                    x: size.width * 0.38 + CGFloat((point.x - camera) * scale),
-                    y: size.height * 0.62 - CGFloat(point.y * scale)
+                let placed = framing.project(
+                    pointX: point.x,
+                    pointY: point.y,
+                    cameraX: camera,
+                    width: size.width,
+                    height: size.height
                 )
+                return CGPoint(x: placed.x, y: placed.y)
             }
 
             drawSky(in: &context, size: size, camera: camera, scale: scale)
