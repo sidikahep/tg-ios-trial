@@ -77,12 +77,12 @@ jobs:
           cd build/Build/Products/Release-iphoneos
           mkdir -p Payload
           cp -R PuzzleBox.app Payload/
-          zip -r -y PuzzleBox.ipa Payload
-          unzip -t PuzzleBox.ipa
+          zip -r -y Gravity.ipa Payload
+          unzip -t Gravity.ipa
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
           name: Gravity-ipa
-          path: build/Build/Products/Release-iphoneos/PuzzleBox.ipa
+          path: build/Build/Products/Release-iphoneos/Gravity.ipa
           if-no-files-found: error

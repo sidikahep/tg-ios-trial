@@ -39,7 +39,7 @@ open PuzzleBox.xcodeproj
 
 Публичный репозиторий собирается бесплатно на раннере `macos-26`.
 
-После пуша в `main` откройте Actions → Build Gravity iOS и скачайте артефакт `Gravity-ipa`: внутри zip лежит `PuzzleBox.ipa`. Workflow можно запустить и вручную через Run workflow.
+После пуша в `main` откройте Actions → Build Gravity iOS и скачайте артефакт `Gravity-ipa`: внутри zip лежит `Gravity.ipa`. Workflow можно запустить и вручную через Run workflow.
 
 ## Первый вход
 
