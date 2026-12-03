@@ -196,7 +196,7 @@ struct TrialTests {
     }
 
     @Test func ghostsFinishEveryPublishedSeed() {
-        let worlds: [WorldKind] = [.earth, .moon, .mars, .ice]
+        let worlds: [WorldKind] = [.earth, .sand, .jungle, .ice, .caldera, .mars, .moon]
         let lessons: [TrackLesson] = [.hills, .table, .mixed]
         for vehicle in VehicleKind.allCases {
             for world in worlds {

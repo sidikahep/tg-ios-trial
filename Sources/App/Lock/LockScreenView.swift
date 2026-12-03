@@ -43,7 +43,7 @@ struct LockScreenView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .offset(x: shake ? -8 : 0)
         .confirmationDialog(
-            "Удалить локальные данные? Сессия Telegram на этом сайте будет сброшена.",
+            "Удалить локальные данные? Сессия на этом сайте будет сброшена.",
             isPresented: $showReset,
             titleVisibility: .visible
         ) {

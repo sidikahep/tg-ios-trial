@@ -172,11 +172,10 @@ struct GameView: View {
             .font(.subheadline.weight(.semibold))
             .frame(width: 88, height: 56)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { _ in down.wrappedValue = true }
-                    .onEnded { _ in down.wrappedValue = false }
-            )
+            .contentShape(Rectangle())
+            .overlay {
+                HoldPad(down: down)
+            }
     }
 
     private func result(_ ride: Ride) -> some View {
@@ -345,6 +344,63 @@ private struct Ride {
     var leagueID: String?
     var world: WorldKind
     var vehicle: VehicleKind
+}
+
+/// Keeps the press while the ride view is rebuilt every frame.
+private struct HoldPad: UIViewRepresentable {
+    @Binding var down: Bool
+
+    func makeUIView(context: Context) -> HoldView {
+        let view = HoldView()
+        view.onChange = { down = $0 }
+        return view
+    }
+
+    func updateUIView(_ view: HoldView, context: Context) {
+        view.onChange = { down = $0 }
+        if view.isHolding, !down {
+            DispatchQueue.main.async { [weak view] in
+                view?.onChange(true)
+            }
+        }
+    }
+}
+
+private final class HoldView: UIView {
+    var onChange: (Bool) -> Void = { _ in }
+    private var holding = false
+    var isHolding: Bool { holding }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isUserInteractionEnabled = true
+        isMultipleTouchEnabled = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        holding = true
+        onChange(true)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        release()
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        release()
+    }
+
+    private func release() {
+        guard holding else { return }
+        holding = false
+        onChange(false)
+    }
 }
 
 private struct RecordHold: UIViewRepresentable {

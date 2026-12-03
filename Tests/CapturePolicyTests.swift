@@ -33,7 +33,7 @@ struct CapturePolicyTests {
             pass: 3
         )
         #expect(stretching == .stretchCanvas)
-        #expect(gaveUp == .hostUnshielded)
+        #expect(gaveUp == .refuse)
     }
 
     @Test func anUnmeasuredFieldKeepsWaiting() {
@@ -46,7 +46,7 @@ struct CapturePolicyTests {
         #expect(fit == .wait)
     }
 
-    @Test func aFieldThatStaysSmallDropsTheShield() {
+    @Test func aFieldThatStaysSmallRefusesThePage() {
         let early = CapturePolicy.shieldFit(
             field: ViewSize(width: 40, height: 20),
             canvas: ViewSize(width: 40, height: 20),
@@ -60,7 +60,7 @@ struct CapturePolicyTests {
             pass: 3
         )
         #expect(early == .wait)
-        #expect(late == .hostUnshielded)
+        #expect(late == .refuse)
     }
 
     @Test func aCanvasThatCoversTheWindowShowsTheSecret() {

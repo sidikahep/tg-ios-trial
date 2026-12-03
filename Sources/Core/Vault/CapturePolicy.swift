@@ -29,7 +29,7 @@ public enum CapturePolicy {
 
     /// How the secret layer should treat the secure field on this layout pass.
     /// A full-size field with a small canvas is stretched and stays shielded.
-    /// The shield is dropped only when the field itself never grows.
+    /// If the shield never covers the window, the page stays hidden.
     public static func shieldFit(
         field: ViewSize,
         canvas: ViewSize,
@@ -39,12 +39,12 @@ public enum CapturePolicy {
         if covers(canvas, window: window) { return .show }
         if covers(field, window: window) {
             // A few passes are enough for the canvas to take the field's size.
-            // After that, show the page at full size instead of a blank layer.
-            if pass > 2 { return .hostUnshielded }
+            // After that, keep the page hidden instead of dropping the shield.
+            if pass > 2 { return .refuse }
             return .stretchCanvas
         }
         let fieldLaidOut = field.width > 1 && field.height > 1
-        if fieldLaidOut && pass > 2 { return .hostUnshielded }
+        if fieldLaidOut && pass > 2 { return .refuse }
         return .wait
     }
 
@@ -68,6 +68,6 @@ public struct ViewSize: Equatable, Sendable {
 public enum ShieldFit: Equatable, Sendable {
     case stretchCanvas
     case wait
-    case hostUnshielded
+    case refuse
     case show
 }

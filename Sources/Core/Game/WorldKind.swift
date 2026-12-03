@@ -2,25 +2,32 @@ import Foundation
 
 public enum WorldKind: String, CaseIterable, Codable, Sendable, Equatable {
     case earth
-    case moon
-    case mars
+    case sand
+    case jungle
     case ice
+    case caldera
+    case mars
+    case moon
 
     public var title: String {
         switch self {
         case .earth: "Земля"
-        case .moon: "Луна"
-        case .mars: "Марс"
+        case .sand: "Песок"
+        case .jungle: "Чаща"
         case .ice: "Лёд"
+        case .caldera: "Кальдера"
+        case .mars: "Марс"
+        case .moon: "Луна"
         }
     }
 
     public var gravity: Double {
         switch self {
-        case .earth: 12
-        case .moon: 2
-        case .mars: 4.56
+        case .earth, .sand, .jungle: 12
         case .ice: 12
+        case .caldera: 9.2
+        case .mars: 4.56
+        case .moon: 2
         }
     }
 
@@ -28,9 +35,12 @@ public enum WorldKind: String, CaseIterable, Codable, Sendable, Equatable {
     public var grip: Double {
         switch self {
         case .earth: 1
-        case .moon: 0.55
-        case .mars: 0.82
+        case .sand: 0.42
+        case .jungle: 1.12
         case .ice: 0.16
+        case .caldera: 0.7
+        case .mars: 0.82
+        case .moon: 0.55
         }
     }
 }

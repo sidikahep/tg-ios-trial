@@ -89,6 +89,14 @@ final class AppRouter {
         conceal(for: .hideButton)
     }
 
+    /// The secure canvas never covered the window, so the page must not appear.
+    func concealUnshielded() {
+        suppressPasswordPrompt = false
+        showGameImmediately(blankPage: true)
+        pageIsWarm = false
+        secretLayerMounted = false
+    }
+
     /// Returns to the game. Hide keeps the loaded page; leaving the app blanks it.
     func conceal(for trigger: ConcealTrigger) {
         let blank = Concealment.pageRetention(for: trigger) == .blank

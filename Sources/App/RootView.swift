@@ -44,7 +44,9 @@ struct RootView: View {
                 .allowsHitTesting(router.screen == .game)
                 .accessibilityHidden(router.screen != .game)
             if router.secretLayerMounted {
-                SecretOverlay(visible: router.screen != .game) {
+                SecretOverlay(visible: router.screen != .game, onShieldRefused: {
+                    router.concealUnshielded()
+                }) {
                     SecretHost()
                         .environment(router)
                 }

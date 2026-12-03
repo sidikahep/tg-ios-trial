@@ -22,16 +22,17 @@ final class SecretSurface {
 /// same turn as Hide or leaving the app. The game stays behind this layer, so
 /// the app switcher shows Gravity. The layer is hosted in the secure text canvas
 /// when iOS provides one, which keeps the site out of screenshots. If that
-/// canvas will not grow to the window, the site is hosted normally instead —
-/// a squeezed page is worse than a screenshot.
+/// canvas will not cover the window, the page stays hidden and the ride returns.
 struct SecretOverlay: UIViewControllerRepresentable {
     var visible: Bool
+    var onShieldRefused: () -> Void
     private let content: AnyView
 
     /// The hosted view is installed once. Replacing it on every refresh would
     /// wipe what the person is typing and reload the site.
-    init<V: View>(visible: Bool, @ViewBuilder content: () -> V) {
+    init<V: View>(visible: Bool, onShieldRefused: @escaping () -> Void, @ViewBuilder content: () -> V) {
         self.visible = visible
+        self.onShieldRefused = onShieldRefused
         self.content = AnyView(content())
     }
 
@@ -40,6 +41,7 @@ struct SecretOverlay: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: SecretOverlayController, context: Context) {
+        controller.onShieldRefused = onShieldRefused
         if visible {
             controller.reveal()
         } else {
@@ -76,7 +78,9 @@ final class SecretOverlayController: UIViewController {
     private var shielded = false
     private var layoutPasses = 0
     private var layingOut = false
+    private var didRefuse = false
     private(set) var isConcealed = false
+    var onShieldRefused: () -> Void = {}
 
     init(rootView: some View) {
         host = UIHostingController(rootView: AnyView(rootView))
@@ -110,7 +114,7 @@ final class SecretOverlayController: UIViewController {
             return
         }
         guard shielded, let canvas else {
-            if didEmbed { revealContent() }
+            if didEmbed { refuseShield() }
             return
         }
         let decision = CapturePolicy.shieldFit(
@@ -139,10 +143,17 @@ final class SecretOverlayController: UIViewController {
             }
         case .wait:
             layoutPasses += 1
-        case .hostUnshielded:
-            abandonShield()
-            revealContent()
+        case .refuse:
+            refuseShield()
         }
+    }
+
+    private func refuseShield() {
+        guard !didRefuse else { return }
+        didRefuse = true
+        isConcealed = true
+        applyConcealed(includingPresented: false)
+        onShieldRefused()
     }
 
     /// Called synchronously from Hide and from leaving the foreground.
@@ -210,10 +221,6 @@ final class SecretOverlayController: UIViewController {
             shielded = true
             didEmbed = true
         } else if view.window != nil {
-            field.removeFromSuperview()
-            pinEdges(of: host.view, to: view)
-            addChild(host)
-            host.didMove(toParent: self)
             shielded = false
             didEmbed = true
         }
@@ -262,19 +269,6 @@ final class SecretOverlayController: UIViewController {
         canvas.backgroundColor = .systemBackground
         soften(canvas)
         relaxConstraints(on: canvas)
-    }
-
-    /// The secure canvas refused to leave the text-field size. Drop it and
-    /// show the page at the full window rather than leave it squeezed.
-    private func abandonShield() {
-        guard shielded else { return }
-        shielded = false
-        deactivateEdges(of: host.view)
-        host.view.removeFromSuperview()
-        field.removeFromSuperview()
-        canvas?.removeFromSuperview()
-        canvas = nil
-        pinEdges(of: host.view, to: view)
     }
 
     /// Edge constraints may live on the canvas, the field, or a higher ancestor.
