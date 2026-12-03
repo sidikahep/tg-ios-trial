@@ -92,7 +92,12 @@ struct GameView: View {
                         .background(.yellow.opacity(0.85), in: Capsule())
                 }
                 Spacer()
-                controlsBar
+                RideTouchPad(
+                    controls: controls,
+                    active: !showSettings && router.screen == .game
+                )
+                .frame(maxWidth: .infinity)
+                .frame(height: 72)
             }
             .padding(12)
             if ride.bike.crashed || ride.bike.finished {
@@ -164,22 +169,6 @@ struct GameView: View {
             }
         }
         .frame(height: 10)
-    }
-
-    private var controlsBar: some View {
-        HStack(spacing: 8) {
-            hold("Назад") { controls.leanBack = $0 }
-            hold("Вперёд") { controls.leanForward = $0 }
-            Spacer(minLength: 12)
-            hold("Тормоз") { controls.brake = $0 }
-            hold("Газ") { controls.throttle = $0 }
-        }
-    }
-
-    private func hold(_ title: String, set: @escaping (Bool) -> Void) -> some View {
-        HoldPad(title: title, set: set)
-            .frame(maxWidth: .infinity)
-            .frame(height: 72)
     }
 
     private func result(_ ride: Ride) -> some View {
@@ -279,6 +268,7 @@ struct GameView: View {
         self.ride = next
     }
 
+    /// A finger that is still on a button counts as pressed again on the next frame.
     private func releaseControls() {
         controls.throttle = false
         controls.brake = false
@@ -359,63 +349,41 @@ final class RideControls {
     var leanForward = false
 }
 
-/// A finger-down control. SwiftUI redraws the ride every frame and swallows raw touches, so the press lives in a gesture the same way the record tile does.
-private struct HoldPad: UIViewRepresentable {
-    var title: String
-    var set: (Bool) -> Void
+/// Gas, brake, and lean sit on the window, not inside the ride view.
+/// The ride redraws every frame and was cancelling the press before the bike could read it.
+private struct RideTouchPad: UIViewRepresentable {
+    var controls: RideControls
+    var active: Bool
 
-    func makeUIView(context: Context) -> HoldView {
-        let view = HoldView()
-        view.setTitle(title)
-        view.onChange = set
-        return view
+    func makeUIView(context: Context) -> RideTouchSlot {
+        RideTouchSlot()
     }
 
-    func updateUIView(_ view: HoldView, context: Context) {
-        view.setTitle(title)
-        view.onChange = set
-        if view.isPressed {
-            set(true)
-        }
+    func updateUIView(_ slot: RideTouchSlot, context: Context) {
+        slot.render(controls: controls, active: active)
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: HoldView, context: Context) -> CGSize? {
-        CGSize(width: proposal.width ?? 72, height: 72)
+    static func dismantleUIView(_ uiView: RideTouchSlot, coordinator: ()) {
+        uiView.removePad()
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: RideTouchSlot, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 320, height: 72)
     }
 }
 
-private final class HoldView: UIView, UIGestureRecognizerDelegate {
-    var onChange: (Bool) -> Void = { _ in }
-    private(set) var isPressed = false
-    private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
-    private let titleLabel = UILabel()
-    private let pump = Pump()
+private final class RideTouchSlot: UIView {
+    var controls: RideControls?
+    var active = false
+    private var pad: RideTouchPadView?
+    private let pump = TouchPump()
     private var link: CADisplayLink?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        isUserInteractionEnabled = true
-        isMultipleTouchEnabled = false
-        clipsToBounds = true
-        layer.cornerRadius = 16
-        blur.isUserInteractionEnabled = false
-        blur.clipsToBounds = true
-        blur.layer.cornerRadius = 16
-        addSubview(blur)
-        titleLabel.isUserInteractionEnabled = false
-        titleLabel.textAlignment = .center
-        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
-        titleLabel.textColor = .label
-        titleLabel.adjustsFontSizeToFitWidth = true
-        titleLabel.minimumScaleFactor = 0.7
-        addSubview(titleLabel)
-        let press = HoldRecognizer(target: self, action: #selector(press(_:)))
-        press.delegate = self
-        press.cancelsTouchesInView = true
-        press.delaysTouchesBegan = false
-        press.delaysTouchesEnded = false
-        addGestureRecognizer(press)
-        pump.view = self
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+        pump.slot = self
     }
 
     @available(*, unavailable)
@@ -423,89 +391,236 @@ private final class HoldView: UIView, UIGestureRecognizerDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func setTitle(_ title: String) {
-        titleLabel.text = title
+    func render(controls: RideControls, active: Bool) {
+        self.controls = controls
+        self.active = active
+        guard active else {
+            removePad()
+            release()
+            return
+        }
+        guard window != nil else { return }
+        install()
+        startLink()
+        follow()
     }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        blur.frame = bounds
-        titleLabel.frame = bounds.insetBy(dx: 4, dy: 4)
+    func removePad() {
+        link?.invalidate()
+        link = nil
+        pad?.removeFromSuperview()
+        pad = nil
+    }
+
+    /// SwiftUI can stop updating this slot while the ride keeps drawing.
+    /// The link keeps the buttons above the game and copies the finger into the ride.
+    fileprivate func follow() {
+        guard active, window != nil else { return }
+        install()
+        layoutPad()
+        push()
+    }
+
+    private func startLink() {
+        guard link == nil else { return }
+        let link = CADisplayLink(target: pump, selector: #selector(TouchPump.fire))
+        link.add(to: .main, forMode: .common)
+        self.link = link
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window == nil {
-            link?.invalidate()
-            link = nil
-            isPressed = false
-            onChange(false)
-        } else if link == nil {
-            let link = CADisplayLink(target: pump, selector: #selector(Pump.fire))
-            link.add(to: .main, forMode: .common)
-            self.link = link
+            removePad()
+            release()
+        } else if active {
+            install()
+            startLink()
+            follow()
         }
     }
 
-    @objc private func press(_ gesture: HoldRecognizer) {
-        switch gesture.state {
-        case .began, .changed:
-            isPressed = true
-        default:
-            isPressed = false
-        }
-        onChange(isPressed)
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard active, window != nil else { return }
+        install()
+        startLink()
+        follow()
     }
 
-    fileprivate func repeatPress() {
-        onChange(isPressed)
+    private func install() {
+        guard let window, pad == nil else { return }
+        let pad = RideTouchPadView()
+        pad.connect { [weak self] in self?.push() }
+        window.addSubview(pad)
+        self.pad = pad
+    }
+
+    private func layoutPad() {
+        guard let window, let pad else { return }
+        let frame = targetFrame(in: window)
+        guard frame.width > 1, frame.height > 1 else { return }
+        pad.isHidden = false
+        pad.isUserInteractionEnabled = true
+        if abs(pad.frame.minX - frame.minX) > 0.5
+            || abs(pad.frame.minY - frame.minY) > 0.5
+            || abs(pad.frame.width - frame.width) > 0.5
+            || abs(pad.frame.height - frame.height) > 0.5 {
+            pad.frame = frame
+        }
+        pad.isUserInteractionEnabled = true
+        if !pad.busy, window.subviews.last !== pad {
+            window.bringSubviewToFront(pad)
+        }
+    }
+
+    /// Keeps the four buttons on the bottom band even before SwiftUI has given the slot a size.
+    private func targetFrame(in window: UIWindow) -> CGRect {
+        var frame = convert(bounds, to: window)
+        if frame.width < 2 || frame.height < 2 {
+            let safe = window.safeAreaInsets
+            frame = CGRect(
+                x: 12,
+                y: window.bounds.height - safe.bottom - 84,
+                width: max(44, window.bounds.width - 24),
+                height: 72
+            )
+        }
+        if frame.height > 90 {
+            frame = CGRect(x: frame.minX, y: frame.maxY - 72, width: frame.width, height: 72)
+        }
+        return frame
+    }
+
+    private func push() {
+        guard active, let controls, let pad else { return }
+        pad.read(into: controls)
+    }
+
+    private func release() {
+        controls?.throttle = false
+        controls?.brake = false
+        controls?.leanBack = false
+        controls?.leanForward = false
+    }
+
+    deinit {
+        link?.invalidate()
+    }
+}
+
+@MainActor
+private final class TouchPump: NSObject {
+    weak var slot: RideTouchSlot?
+    @objc func fire() { slot?.follow() }
+}
+
+private final class RideTouchPadView: UIView {
+    private let back = FingerButton(title: "Назад")
+    private let forward = FingerButton(title: "Вперёд")
+    private let brake = FingerButton(title: "Тормоз")
+    private let gas = FingerButton(title: "Газ")
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isMultipleTouchEnabled = true
+        for button in [back, forward, brake, gas] {
+            addSubview(button)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func connect(_ sync: @escaping () -> Void) {
+        for button in [back, forward, brake, gas] {
+            button.onChange = sync
+        }
+    }
+
+    var busy: Bool {
+        [back, forward, brake, gas].contains { $0.busy }
+    }
+
+    func read(into controls: RideControls) {
+        controls.leanBack = back.down()
+        controls.leanForward = forward.down()
+        controls.brake = brake.down()
+        controls.throttle = gas.down()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let gap: CGFloat = 8
+        let middle: CGFloat = 12
+        let width = max(44, (bounds.width - gap * 2 - middle) / 4)
+        let height = bounds.height
+        back.frame = CGRect(x: 0, y: 0, width: width, height: height)
+        forward.frame = CGRect(x: width + gap, y: 0, width: width, height: height)
+        let brakeX = bounds.width - width * 2 - gap
+        brake.frame = CGRect(x: brakeX, y: 0, width: width, height: height)
+        gas.frame = CGRect(x: brakeX + width + gap, y: 0, width: width, height: height)
+    }
+}
+
+private final class FingerButton: UIButton, UIGestureRecognizerDelegate {
+    var onChange: () -> Void = {}
+    private let press = UILongPressGestureRecognizer()
+
+    init(title: String) {
+        super.init(frame: .zero)
+        setTitle(title, for: .normal)
+        titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+        titleLabel?.adjustsFontSizeToFitWidth = true
+        titleLabel?.minimumScaleFactor = 0.6
+        setTitleColor(.label, for: .normal)
+        backgroundColor = UIColor.white.withAlphaComponent(0.92)
+        layer.cornerRadius = 16
+        clipsToBounds = true
+        isExclusiveTouch = false
+        press.minimumPressDuration = 0.01
+        press.allowableMovement = 10_000
+        press.cancelsTouchesInView = false
+        press.delaysTouchesBegan = false
+        press.delaysTouchesEnded = false
+        press.delegate = self
+        press.addTarget(self, action: #selector(changed))
+        addGestureRecognizer(press)
+        addTarget(self, action: #selector(changed), for: [
+            .touchDown, .touchDragInside, .touchDragOutside,
+            .touchUpInside, .touchUpOutside, .touchCancel
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    @objc private func changed() {
+        onChange()
+    }
+
+    var busy: Bool {
+        isTracking || press.state == .began || press.state == .changed
+    }
+
+    func down() -> Bool {
+        let on = busy
+        backgroundColor = on ? .systemYellow : UIColor.white.withAlphaComponent(0.92)
+        setTitleColor(on ? .black : .label, for: .normal)
+        return on
     }
 
     func gestureRecognizer(
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
-        false
-    }
-
-    func gestureRecognizer(
-        _ gestureRecognizer: UIGestureRecognizer,
-        shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
-    ) -> Bool {
         true
     }
-}
-
-@MainActor
-private final class Pump: NSObject {
-    weak var view: HoldView?
-    @objc func fire() { view?.repeatPress() }
-}
-
-private final class HoldRecognizer: UIGestureRecognizer {
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        super.touchesBegan(touches, with: event)
-        state = .began
-    }
-
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-        super.touchesMoved(touches, with: event)
-        if state == .possible { state = .began }
-    }
-
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-        super.touchesEnded(touches, with: event)
-        if state == .began || state == .changed { state = .ended }
-    }
-
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
-        super.touchesCancelled(touches, with: event)
-        if state == .began || state == .changed { state = .cancelled }
-    }
-
-    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
-
-    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { true }
 }
 
 private struct RecordHold: UIViewRepresentable {
